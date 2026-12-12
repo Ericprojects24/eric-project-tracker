@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: blob:">
+<title>Eric's Project Tracker</title>
+<link rel="stylesheet" href="style.css"></head>
+<body>
+<div class="titlebar"><img src="icon.png" alt=""><span>Eric's Project Tracker</span></div>
+<div class="bg" id="bg"><i></i><i></i><i></i></div>
+<div class="shell">
+<aside>
+  <div class="brand">
+    <button class="avatar" id="avatarBtn" title="Change profile picture"></button>
+    <div class="who"><b id="pname"></b><small id="ptag"></small></div>
+  </div>
+  <nav id="nav"></nav>
+  <div class="side-foot">
+    <button class="ghost" id="openSettings">⚙ Settings</button>
+    <small class="ver" id="ver"></small>
+  </div>
+</aside>
+<main id="main">
+  <header>
+    <div><h1 id="greet"></h1><p id="sub"></p></div>
+    <div class="tools">
+      <input id="q" placeholder="Search projects…  (Ctrl+F)">
+      <div id="sortDD"></div>
+      <button class="primary" id="add">+ New project</button>
+    </div>
+  </header>
+  <section class="stats" id="stats"></section>
+  <section id="grid" class="grid"></section>
+</main>
+</div>
+<div id="drawerWrap" class="drawer-wrap"><div class="scrim" data-act="close"></div><div class="drawer" id="drawer"></div></div>
+<div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
+<input type="file" id="avatarFile" accept="image/*" hidden>
+<input type="file" id="importFile" accept=".json" hidden>
+<div id="toast" class="toast"></div>
+<script src="errors.js"></script>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body></html>

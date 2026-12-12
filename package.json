@@ -1,0 +1,43 @@
+{
+  "name": "eric-project-tracker",
+  "productName": "Eric's Project Tracker",
+  "version": "3.0.0",
+  "description": "A beautiful tracker for Eric's projects",
+  "main": "main.js",
+  "author": "Eric",
+  "license": "MIT",
+  "repository": "github:Ericprojects24/eric-project-tracker",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "^6.6.2"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.ericprojects24.tracker",
+    "productName": "Eric's Project Tracker",
+    "artifactName": "Erics-Project-Tracker-Setup-${version}.${ext}",
+    "files": ["main.js", "preload.js", "legacy-cleanup.ps1", "src/**/*", "package.json"],
+    "directories": { "buildResources": "build", "output": "dist" },
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "icon": "build/icon.ico",
+      "executableName": "Erics-Project-Tracker"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "Eric's Project Tracker",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [{ "provider": "github", "owner": "Ericprojects24", "repo": "eric-project-tracker", "releaseType": "release" }]
+  }
+}
