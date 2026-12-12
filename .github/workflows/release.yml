@@ -1,8 +1,12 @@
 name: Build & release (Windows)
 
+# Runs when package.json changes on main (i.e. a version bump), or manually.
+# electron-builder creates the GitHub release and its vX.Y.Z tag itself;
+# if that version is already released, nothing is republished.
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+    paths: ['package.json']
   workflow_dispatch:
 
 permissions:

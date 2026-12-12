@@ -16,5 +16,5 @@ npm start
 ## Releasing a new version
 
 1. Bump `version` in `package.json`.
-2. Commit, then tag and push: `git tag v3.0.1 && git push origin main --tags`
-3. GitHub Actions builds the Windows installer and publishes the release. Installed apps pick it up automatically.
+2. Commit and push to `main`.
+3. GitHub Actions builds the Windows installer and publishes the release (creating the `vX.Y.Z` tag). Installed apps pick it up automatically.
