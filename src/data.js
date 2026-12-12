@@ -40,11 +40,6 @@ const FONTS = [
   { v: 'georgia', l: 'Georgia (serif)', css: "Georgia,'Times New Roman',serif" },
   { v: 'cascadia', l: 'Cascadia Code (mono)', css: "'Cascadia Code',Consolas,monospace" },
 ];
-const ADV_DEFAULTS = {
-  base: 'midnight', bg: '', surface: '', tx: '', glowC: '',
-  glow: 100, blur: 100, radius: 100, zoom: 100, cardMin: 310, sideW: 256, font: 'segoe',
-  showStats: true, showTags: true, showUpdated: true, greeting: '', defaultStatus: '',
-};
 
 const item = (text, done = false) => ({ id: uid(), text, done });
 const sec = (title, items, track = true) => ({ id: uid(), title, track, items });

@@ -32,6 +32,14 @@ ipcMain.on('version', (e) => { e.returnValue = app.getVersion(); });
 ipcMain.handle('copy', (_e, t) => clipboard.writeText(String(t)));
 ipcMain.handle('open-data', () => shell.openPath(app.getPath('userData')));
 const hex = (c) => (/^#[0-9a-f]{6}$/i.test(c) ? c : null);
+ipcMain.on('window-opts', (_e, o) => {
+  if (!win || !o) return;
+  try { win.setAlwaysOnTop(!!o.onTop); } catch {}
+  try { win.setOpacity(Math.min(1, Math.max(0.6, Number(o.opacity) || 1))); } catch {}
+  if (app.isPackaged && isWin) {
+    try { if (app.getLoginItemSettings().openAtLogin !== !!o.login) app.setLoginItemSettings({ openAtLogin: !!o.login }); } catch {}
+  }
+});
 ipcMain.on('titlebar', (_e, color, symbolColor) => {
   if (!win || !hex(color) || !hex(symbolColor)) return;
   try { win.setTitleBarOverlay({ color, symbolColor, height: 40 }); win.setBackgroundColor(color); } catch {}

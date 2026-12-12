@@ -5,6 +5,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 
 let data = loadData((bridge && bridge.load()) || localStorage.getItem(KEY));
 let filter = 'all', query = '', openId = null, saveTimer = null;
+const opt = k => (data.settings.adv ? data.adv : ADV_DEFAULTS)[k];
 
 // ---------- persistence ----------
 function saveNow() { clearTimeout(saveTimer); saveTimer = null; const j = JSON.stringify(data); if (bridge) bridge.save(j); else localStorage.setItem(KEY, j); }
@@ -26,7 +27,7 @@ const touch = p => { p.updated = Date.now(); save(); };
 function toast(msg, undo) {
   const t = $('#toast'); t.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button class="undo">Undo</button>' : ''}`;
   if (undo) t.querySelector('.undo').onclick = () => { undo(); t.classList.remove('show'); };
-  t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), undo ? 7000 : 2200);
+  t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), undo ? opt('undoSecs') * 1000 : 2200);
 }
 // Snapshot a project, run a destructive change, and offer Undo.
 function undoable(p, msg, change) {
@@ -69,6 +70,15 @@ function ago(ms) {
   if (m < 1) return 'just now'; if (m < 60) return m + ' min ago'; const h = Math.round(m / 60); if (h < 24) return h + ' h ago';
   const d = Math.round(h / 24); return d < 30 ? d + ' day' + (d > 1 ? 's' : '') + ' ago' : new Date(ms).toLocaleDateString();
 }
+function fmtDate(iso) {
+  const d = new Date(iso.length <= 10 ? iso + 'T00:00' : iso), p = n => String(n).padStart(2, '0');
+  switch (opt('dateFmt')) {
+    case 'dmy': return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}`;
+    case 'mdy': return `${p(d.getMonth() + 1)}/${p(d.getDate())}/${d.getFullYear()}`;
+    case 'iso': return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+    default: return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+}
 function ring(v, col, size = 62, sw = 6) {
   const r = size / 2 - sw / 2 - 1, C = 2 * Math.PI * r, c = size / 2;
   return `<div class="ring" style="width:${size}px;height:${size}px"><svg width="${size}" height="${size}"><circle cx="${c}" cy="${c}" r="${r}" fill="none" style="stroke:rgba(var(--w),.1)" stroke-width="${sw}"/>${v == null ? '' : `<circle class="arc" cx="${c}" cy="${c}" r="${r}" fill="none" stroke="${col}" stroke-width="${sw}" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - v / 100)}"/>`}</svg><span>${v == null ? '–' : v + '%'}</span></div>`;
@@ -76,25 +86,48 @@ function ring(v, col, size = 62, sw = 6) {
 function avatarHTML() { const a = data.profile.avatar; return a ? `<img src="${a}" alt="">` : `<span>${esc((data.profile.name || 'E')[0].toUpperCase())}</span>`; }
 
 // ---------- theme ----------
-// Advanced settings only take effect while Advanced mode is on; off = the standard look.
-let lastTitlebar = '';
+// Advanced settings only take effect while Advanced mode is on (opt() returns the
+// standard defaults when it's off), so switching it off gives the standard look.
+let lastTitlebar = '', lastBgImg = null, lastWin = '';
+const ADV_CLASSES = ['adv', 'light', 'no-stats', 'no-tags', 'no-upd', 'accent-solid', 'no-shadow', 'motion-fast', 'motion-off', 'sb-thin', 'sb-hidden',
+  'bg-still', 'bg-dots', 'bg-solid', 'bg-image', 'card-solid', 'card-outline', 'card-minimal', 'cols-fixed', 'no-emoji', 'no-badge', 'no-steps',
+  'no-strip', 'no-cglow', 'no-lift', 'no-desc', 'side-right', 'side-hidden', 'no-profile', 'no-counts', 'no-dots', 'no-greet', 'no-sub',
+  'no-search', 'no-sort', 'no-strike', 'hide-done'];
 function applyTheme() {
-  const s = data.settings, A = data.adv, on = !!s.adv, r = document.documentElement.style, cl = document.body.classList;
-  const B = (on && BASES.find(b => b.id === A.base)) || BASES[0];
-  const bg = (on && A.bg) || B.bg;
+  const s = data.settings, on = !!s.adv, r = document.documentElement.style, cl = document.body.classList;
+  const B = BASES.find(b => b.id === opt('base')) || BASES[0];
+  const bg = opt('bg') || B.bg;
   const vars = {
-    '--a': s.themeA, '--b': s.themeB, '--bg': bg, '--surface': (on && A.surface) || B.surface,
-    '--title': on && A.bg ? bg : B.title, '--side': B.side, '--tx': (on && A.tx) || B.tx, '--mu': B.mu, '--w': B.w,
-    '--c': (on && A.glowC) || B.c, '--glow': on ? A.glow / 100 : 1, '--bs': on ? A.blur / 100 : 1, '--rs': on ? A.radius / 100 : 1,
-    '--font': ((on && FONTS.find(f => f.v === A.font)) || FONTS[0]).css,
-    '--cardmin': (on ? A.cardMin : 310) + 'px', '--sidew': (on ? A.sideW : 256) + 'px',
+    '--a': s.themeA, '--b': s.themeB, '--bg': bg, '--surface': opt('surface') || B.surface,
+    '--title': opt('bg') ? bg : B.title, '--side': B.side, '--tx': opt('tx') || B.tx, '--mu': B.mu, '--w': B.w,
+    '--c': opt('glowC') || B.c, '--glow': opt('glow') / 100, '--bs': opt('blur') / 100, '--rs': opt('radius') / 100,
+    '--font': (FONTS.find(f => f.v === opt('font')) || FONTS[0]).css, '--hs': opt('headingScale') / 100, '--bw': opt('border') + 'px',
+    '--cardmin': opt('cardMin') + 'px', '--sidew': opt('sideW') + 'px', '--gap': opt('gap') + 'px', '--cols': opt('columns') || 1,
+    '--desc-lines': opt('descLines') || 1, '--glowdur': (22 / (opt('glowSpeed') / 100)).toFixed(2) + 's',
+    '--bgdim': opt('bgDim') / 100, '--bgblur': opt('bgBlur') + 'px',
   };
   for (const k in vars) r.setProperty(k, vars[k]);
-  cl.toggle('noanim', !s.anim); cl.toggle('compact', !!s.compact); cl.toggle('adv', on); cl.toggle('light', !!B.light);
-  cl.toggle('no-stats', on && !A.showStats); cl.toggle('no-tags', on && !A.showTags); cl.toggle('no-upd', on && !A.showUpdated);
-  if (bridge && bridge.setZoom) bridge.setZoom(on ? A.zoom / 100 : 1);
+  const img = opt('bgStyle') === 'image' && opt('bgImage') ? opt('bgImage') : '';
+  if (img !== lastBgImg) { lastBgImg = img; r.setProperty('--bgimg', img ? `url("${img}")` : 'none'); }
+  const want = {
+    adv: on, light: !!B.light, 'no-stats': !opt('showStats'), 'no-tags': !opt('showTags'), 'no-upd': !opt('showUpdated'),
+    'accent-solid': opt('accentStyle') === 'solid', 'no-shadow': !opt('shadows'), 'motion-fast': opt('motion') === 'fast', 'motion-off': opt('motion') === 'off',
+    'sb-thin': opt('scrollbar') === 'thin', 'sb-hidden': opt('scrollbar') === 'hidden',
+    'bg-still': opt('bgStyle') === 'still', 'bg-dots': opt('bgStyle') === 'dots', 'bg-solid': opt('bgStyle') === 'solid', 'bg-image': !!img,
+    'card-solid': opt('cardStyle') === 'solid', 'card-outline': opt('cardStyle') === 'outline', 'card-minimal': opt('cardStyle') === 'minimal',
+    'cols-fixed': opt('columns') > 0, 'no-emoji': !opt('showEmoji'), 'no-badge': !opt('showBadge'), 'no-steps': !opt('showSteps'),
+    'no-strip': !opt('strip'), 'no-cglow': !opt('cardGlow'), 'no-lift': !opt('hoverLift'), 'no-desc': opt('descLines') === 0,
+    'side-right': opt('sidePos') === 'right', 'side-hidden': !!opt('sideHidden'), 'no-profile': !opt('sideProfile'), 'no-counts': !opt('sideCounts'),
+    'no-dots': !opt('sideDots'), 'no-greet': !opt('showGreeting'), 'no-sub': !opt('showSub'), 'no-search': !opt('showSearch'), 'no-sort': !opt('showSort'),
+    'no-strike': !opt('strike'), 'hide-done': !!opt('hideDone'),
+  };
+  for (const c of ADV_CLASSES) cl.toggle(c, !!want[c]);
+  cl.toggle('noanim', !s.anim); cl.toggle('compact', !!s.compact);
+  if (bridge && bridge.setZoom) bridge.setZoom(opt('zoom') / 100);
   const tb = vars['--title'] + '|' + (B.light ? '#3a3f5c' : '#c9cdea');
   if (bridge && bridge.titlebar && tb !== lastTitlebar) { lastTitlebar = tb; bridge.titlebar(...tb.split('|')); }
+  const w = JSON.stringify({ onTop: !!opt('alwaysOnTop'), opacity: opt('opacity') / 100, login: !!opt('startWithWindows') });
+  if (bridge && bridge.windowOpts && w !== lastWin) { lastWin = w; bridge.windowOpts(JSON.parse(w)); }
 }
 
 // ---------- main view ----------
@@ -105,7 +138,7 @@ function render() {
   $('#pname').textContent = P.name || 'Eric'; $('#ptag').textContent = P.tagline || '';
   $('#ver').textContent = bridge ? 'v' + bridge.version() : '';
   const h = new Date().getHours();
-  const custom = data.settings.adv && data.adv.greeting.trim();
+  const custom = String(opt('greeting')).trim();
   $('#greet').textContent = custom ? custom.replace(/\{name\}/gi, P.name || 'Eric') : `${h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'}, ${P.name || 'Eric'} 👋`;
   $('#sub').textContent = ps.length ? `You're tracking ${ps.length} project${ps.length > 1 ? 's' : ''}. Keep building.` : 'Your workshop is ready. Add your first project.';
   $('#sortDD').innerHTML = dropdown('sort', [{ v: 'manual', l: 'My order (drag)' }, { v: 'updated', l: 'Recently updated' }, { v: 'progress', l: 'Progress' }, { v: 'name', l: 'Name' }],
@@ -113,16 +146,35 @@ function render() {
 
   const all = ps.flatMap(tracked), withP = ps.map(prog).filter(v => v != null);
   const last = ps.reduce((a, p) => Math.max(a, p.updated), 0);
-  const st = [[ps.length, 'Projects'], [`${all.filter(i => i.done).length}<small>/${all.length}</small>`, 'Steps done'],
-    [(withP.length ? Math.round(withP.reduce((a, b) => a + b, 0) / withP.length) : 0) + '%', 'Average progress'], [last ? ago(last) : '–', 'Last update']];
-  $('#stats').innerHTML = st.map(([v, l], i) => `<div class="stat" style="animation-delay:${i * 60}ms"><b>${v}</b><span>${l}</span></div>`).join('');
+  const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+  const st = [
+    ['stProjects', () => ps.length, 'Projects'],
+    ['stSteps', () => `${all.filter(i => i.done).length}<small>/${all.length}</small>`, 'Steps done'],
+    ['stAvg', () => (withP.length ? Math.round(withP.reduce((a, b) => a + b, 0) / withP.length) : 0) + '%', 'Average progress'],
+    ['stLast', () => last ? ago(last) : '–', 'Last update'],
+    ['stDone', () => ps.filter(p => prog(p) === 100).length, 'Completed'],
+    ['stPinned', () => ps.filter(p => p.pinned).length, 'Pinned'],
+    ['stLogs', () => ps.reduce((a, p) => a + p.log.length, 0), 'Log entries'],
+    ['stWeek', () => ps.reduce((a, p) => a + p.log.filter(l => l.date >= weekAgo).length, 0), 'Logged this week'],
+  ].filter(([k]) => opt(k));
+  $('#stats').style.gridTemplateColumns = `repeat(${Math.min(Math.max(st.length, 1), 4)},1fr)`;
+  $('#stats').innerHTML = st.map(([, f, l], i) => `<div class="stat" style="animation-delay:${i * 60}ms"><b>${f()}</b><span>${l}</span></div>`).join('');
 
   const tabs = [['all', 'All projects', ps.length, null], ['pinned', '★ Pinned', ps.filter(p => p.pinned).length, null],
-    ...data.statuses.map(s => [s.id, s.name, ps.filter(p => p.status === s.id).length, s.color])];
+    ...data.statuses.map(s => [s.id, s.name, ps.filter(p => p.status === s.id).length, s.color])]
+    .filter(([k, , n]) => !opt('hideEmpty') || n > 0 || k === 'all' || k === filter);
   $('#nav').innerHTML = tabs.map(([k, l, n, c]) => `<button data-filter="${esc(k)}" class="${filter === k ? 'on' : ''}">${c ? `<i class="dot" style="background:${c}"></i>` : ''}<span>${esc(l)}</span><em>${n}</em></button>`).join('');
   renderGrid();
 }
 
+function progHTML(v, col) {
+  switch (opt('progStyle')) {
+    case 'bar': return `<div class="ptext">${v == null ? '–' : v + '%'}</div>`;
+    case 'text': return `<div class="pbig">${v == null ? '–' : v + '<small>%</small>'}</div>`;
+    case 'none': return '';
+    default: return ring(v, col, 62, opt('ringWidth'));
+  }
+}
 function renderGrid() {
   let list = data.projects.filter(p => (filter === 'all' || (filter === 'pinned' ? p.pinned : p.status === filter)) &&
     [p.name, p.desc, p.tags.join(' '), ...p.fields.map(f => f.v), ...p.sections.flatMap(s => s.items.map(i => i.text))].join(' ').toLowerCase().includes(query));
@@ -135,10 +187,10 @@ function renderGrid() {
   $('#grid').innerHTML = list.length ? list.map((p, i) => {
     const st = statusOf(p.status), col = colorOf(p), v = prog(p), it = tracked(p), nx = nextStep(p);
     return `<div class="card ${openId === p.id ? 'sel' : ''}" data-id="${p.id}" ${drag ? 'draggable="true"' : ''} style="--col:${col};animation-delay:${Math.min(i, 12) * 40}ms">
-      <div class="row top"><div class="ttl"><div class="emo">${esc(p.emoji)}</div><div><span class="badge" style="background:${st.color}">${esc(st.name)}</span>${p.pinned ? '<span class="pin">★</span>' : ''}<h3>${esc(p.name)}</h3></div></div>${ring(v, col)}</div>
+      <div class="row top"><div class="ttl"><div class="emo">${esc(p.emoji)}</div><div><span class="badge" style="background:${st.color}">${esc(st.name)}</span>${p.pinned ? '<span class="pin">★</span>' : ''}<h3>${esc(p.name)}</h3></div></div>${progHTML(v, col)}</div>
       <p class="desc">${esc(p.desc) || '<i>No description yet.</i>'}</p>
       ${data.settings.showNext && nx ? `<div class="next"><b>Next</b>${esc(nx.text)}</div>` : ''}
-      <div class="tags">${p.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}${it.length ? `<span class="tag">✓ ${it.filter(x => x.done).length}/${it.length}</span>` : ''}<span class="tag upd">${ago(p.updated)}</span></div></div>`;
+      <div class="tags">${p.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}${it.length ? `<span class="tag steps">✓ ${it.filter(x => x.done).length}/${it.length}</span>` : ''}<span class="tag upd">${ago(p.updated)}</span></div>${opt('progStyle') === 'bar' && v != null ? `<div class="pbar"><i style="width:${v}%"></i></div>` : ''}</div>`;
   }).join('') : `<div class="empty"><h2>${data.projects.length ? 'Nothing matches' : 'No projects yet'}</h2><p>${data.projects.length ? 'Try a different filter or search.' : 'Add the things you\'ve built or are building.'}</p></div>`;
 }
 
@@ -188,7 +240,7 @@ function renderDrawer() {
       <div class="s-head"><input class="s-title" data-st="${si}" value="${esc(s.title)}"><span class="cnt">${dn}/${s.items.length}</span>
         <label class="toggle sm" title="Counts toward progress"><input type="checkbox" data-act-change="track" data-s="${si}" ${s.track ? 'checked' : ''}><i></i>counts</label>
         <button class="x" data-act="sec-up" data-s="${si}" title="Move up">↑</button><button class="x" data-act="del-section" data-s="${si}" title="Delete section">✕</button></div>
-      <div class="items">${s.items.map((t, ii) => `<div class="item ${t.done ? 'done' : ''}">
+      <div class="items">${s.items.map((t, ii) => [t, ii]).sort((x, y) => opt('doneLast') ? x[0].done - y[0].done : 0).map(([t, ii]) => `<div class="item ${t.done ? 'done' : ''}">
         <label class="chk"><input type="checkbox" data-act-change="check" data-s="${si}" data-i="${ii}" ${t.done ? 'checked' : ''}><i></i></label>
         <textarea class="it-text auto" rows="1" data-it="${si}.${ii}">${esc(t.text)}</textarea>
         <button class="x" data-act="item-up" data-s="${si}" data-i="${ii}" title="Move up">↑</button><button class="x" data-act="del-item" data-s="${si}" data-i="${ii}">✕</button></div>`).join('')}</div>
@@ -198,9 +250,9 @@ function renderDrawer() {
 
   <h4>Progress log</h4>
   <div class="log-add"><input type="date" id="logDate" value="${today()}"><input id="logText" placeholder="What did you do? Press Enter"><button class="mini" data-act="add-log">Add</button></div>
-  <div class="timeline">${[...p.log].sort((a, b) => b.date.localeCompare(a.date)).map(l => `<div class="ev"><i></i><div><small>${esc(new Date(l.date + 'T00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }))}</small><p>${esc(l.text)}</p></div><button class="x" data-act="del-log" data-id="${l.id}">✕</button></div>`).join('') || '<small class="mu">Log milestones and updates here.</small>'}</div>
+  <div class="timeline">${[...p.log].sort((a, b) => b.date.localeCompare(a.date)).map(l => `<div class="ev"><i></i><div><small>${esc(fmtDate(l.date))}</small><p>${esc(l.text)}</p></div><button class="x" data-act="del-log" data-id="${l.id}">✕</button></div>`).join('') || '<small class="mu">Log milestones and updates here.</small>'}</div>
 
-  <div class="d-foot"><small class="mu">Created ${new Date(p.created).toLocaleDateString()} · autosaved</small><button class="ghost danger" data-act="delete">Delete project</button></div>`;
+  <div class="d-foot"><small class="mu">Created ${fmtDate(new Date(p.created).toISOString())} · autosaved</small><button class="ghost danger" data-act="delete">Delete project</button></div>`;
   $('#drawer').scrollTop = sc;
   $('#drawer').querySelectorAll('textarea.auto').forEach(autosize);
 }
@@ -226,7 +278,15 @@ D.addEventListener('change', e => {
   if (a === 'status') p.status = t.value;
   if (a === 'color') p.color = t.value;
   if (a === 'track') p.sections[t.dataset.s].track = t.checked;
-  if (a === 'check') { const it = p.sections[t.dataset.s].items[t.dataset.i]; it.done = t.checked; if (t.checked) toast('Nice! Step done ✓'); }
+  if (a === 'check') {
+    const before = prog(p), it = p.sections[t.dataset.s].items[t.dataset.i]; it.done = t.checked;
+    const after = prog(p);
+    if (after === 100 && before !== 100) {
+      if (opt('celebrate')) confetti();
+      if (opt('autoStatus') && data.statuses.some(x => x.id === opt('autoStatus'))) p.status = opt('autoStatus');
+      toast(`🎉 ${p.name || 'Project'} is at 100%!`);
+    } else if (t.checked && opt('stepToast')) toast('Nice! Step done ✓');
+  }
   touch(p); renderDrawer(); render();
 });
 D.addEventListener('keydown', e => {
@@ -287,7 +347,7 @@ function openSettings() {
     <label class="toggle"><input type="checkbox" data-sb="compact" ${s.compact ? 'checked' : ''}><i></i>Compact cards</label>
     <label class="toggle"><input type="checkbox" data-sb="showNext" ${s.showNext ? 'checked' : ''}><i></i>Show “Next step” on cards</label>
   </div>
-  <div class="adv-head"><div><b>Advanced mode</b><p>More themes, colours, fonts, sizes, a resizable sidebar and extra options. Turn it off any time to go back to the standard look. Your advanced settings are kept.</p></div>
+  <div class="adv-head"><div><b>Advanced mode <kbd class="kbd-mini">Ctrl + D</kbd></b><p>Dozens of extra options: themes, backgrounds, card styles, layout, project defaults and window settings. Turn it off any time to go back to the standard look. Your advanced settings are kept.</p></div>
     <label class="toggle"><input type="checkbox" data-sb="adv" ${s.adv ? 'checked' : ''}><i></i></label></div>
   ${s.adv ? advancedHTML() : ''}
   <h4>Statuses <button class="mini" data-set="add-status">+ Add status</button></h4>
@@ -299,36 +359,82 @@ function openSettings() {
   <div class="row-btns"><button class="ghost" data-set="export">⬇ Export backup</button><button class="ghost" data-set="import">⬆ Import backup</button></div>`;
   $('#modal').classList.remove('hidden');
   $('#sheet').scrollTop = keep;
+  filterAdv();
   fillUpdBox();
 }
-const PILL = '<span class="adv-pill">Advanced</span>';
+let advTab = 'theme', advQuery = '';
+function advRow(o) {
+  const A = data.adv, B = BASES.find(b => b.id === A.base) || BASES[0];
+  const t = `data-tab="${o.tab}"`, note = o.note ? `<small class="opt-note mu">${o.note}</small>` : '';
+  const changed = o.k && JSON.stringify(A[o.k]) !== JSON.stringify(o.def) ? ' changed' : '';
+  switch (o.type) {
+    case 'head': return `<h5 class="opt-head" ${t}>${o.label}</h5>`;
+    case 'bases': return `<div class="opt bases-row" ${t} data-label="base theme ${BASES.map(b => b.name).join(' ')}"><div class="bases">${BASES.map(b => `<button class="base ${A.base === b.id ? 'on' : ''}" data-set="base" data-id="${b.id}"><i style="background:linear-gradient(135deg,${b.bg} 0 45%,${b.surface} 45% 75%,${data.settings.themeA} 75%)"></i>${b.name}</button>`).join('')}</div></div>`;
+    case 'toggle': return `<label class="opt toggle${changed}" ${t}><input type="checkbox" data-advb="${o.k}" ${A[o.k] ? 'checked' : ''}><i></i>${o.label}</label>`;
+    case 'slider': return `<label class="opt ctl${changed}" ${t}><span>${o.label}</span><input type="range" data-adv="${o.k}" data-unit="${o.unit}" min="${o.min}" max="${o.max}" step="${o.step}" value="${A[o.k]}"><output data-out="${o.k}">${A[o.k]}${o.unit}</output></label>${note ? `<div class="opt" ${t}>${note}</div>` : ''}`;
+    case 'choice': return `<div class="opt ctl${changed}" ${t}><span>${o.label}</span><div class="chips">${o.choices.map(([v, l]) => `<button class="${A[o.k] === v ? 'on' : ''}" data-set="adv-choice" data-k="${o.k}" data-v="${v}" data-num="${typeof v === 'number' ? 1 : ''}">${l}</button>`).join('')}</div><span></span></div>`;
+    case 'color': return `<div class="opt ctl${changed}" ${t}><span>${o.label}</span><div class="colors"><input type="color" data-adv="${o.k}" value="${A[o.k] || B[o.from]}"><small>${A[o.k] ? 'Custom' : 'From theme'}</small>${A[o.k] ? `<button class="mini" data-set="adv-reset" data-k="${o.k}">Reset</button>` : ''}</div><span></span></div>`;
+    case 'text': return `<label class="opt ctl${changed}" ${t}><span>${o.label}</span><input data-adv="${o.k}" value="${esc(A[o.k])}" placeholder="${esc(o.placeholder || '')}"><span></span></label>${note ? `<div class="opt" ${t}>${note}</div>` : ''}`;
+    case 'font': return `<div class="opt ctl${changed}" ${t}><span>${o.label}</span>${dropdown('font', FONTS.map(f => ({ v: f.v, l: f.l })), A.font, v => { data.adv.font = v; saveNow(); render(); openSettings(); })}<span></span></div>`;
+    case 'status': return `<div class="opt ctl${changed}" ${t}><span>${o.label}</span>${dropdown('st-' + o.k, [{ v: '', l: o.none }, ...data.statuses.map(st => ({ v: st.id, l: st.name, c: st.color }))], A[o.k], v => { data.adv[o.k] = v; saveNow(); render(); openSettings(); })}<span></span></div>`;
+    case 'image': return `<div class="opt ctl${changed}" ${t}><span>${o.label}</span><div class="row-btns">${A.bgImage ? `<span class="img-thumb" style="background-image:url('${A.bgImage}')"></span>` : ''}<button class="mini" data-set="bg-pick">${A.bgImage ? 'Change picture' : 'Choose picture…'}</button>${A.bgImage ? '<button class="mini" data-set="bg-remove">Remove</button>' : ''}</div><span></span></div>
+      <div class="opt" ${t}><small class="opt-note mu">Choosing a picture switches the background style to “Picture”.</small></div>`;
+    case 'keys': return `<div class="opt keys" ${t} data-label="keyboard shortcuts ctrl"><kbd>Ctrl + D</kbd><span>Advanced mode on/off</span><kbd>Ctrl + B</kbd><span>Hide/show the sidebar (Advanced mode)</span><kbd>Ctrl + ,</kbd><span>Open settings</span><kbd>Ctrl + N</kbd><span>New project</span><kbd>Ctrl + F</kbd><span>Search</span><kbd>Esc</kbd><span>Close a panel or menu</span><kbd>Enter</kbd><span>Add a step or log entry</span><kbd>Win + .</kbd><span>Emoji picker (project icons)</span></div>`;
+    case 'actions': return `<div class="opt" ${t} data-label="data folder export import theme markdown reset"><div class="row-btns">
+      ${bridge && bridge.openData ? '<button class="ghost" data-set="open-data">📂 Open data folder</button>' : ''}
+      <button class="ghost" data-set="theme-export">🎨 Export my theme</button><button class="ghost" data-set="theme-import">🎨 Import a theme</button>
+      <button class="ghost" data-set="md-export">📝 Export projects as Markdown</button>
+      <button class="ghost danger" data-set="adv-reset-all">Reset all advanced settings</button></div></div>`;
+  }
+  return '';
+}
 function advancedHTML() {
-  const A = data.adv;
-  const slider = (k, label, min, max, unit, step = 1) => `<label class="ctl"><span>${label}</span><input type="range" data-adv="${k}" min="${min}" max="${max}" step="${step}" value="${A[k]}"><output data-out="${k}">${A[k]}${unit}</output></label>`;
-  const color = (k, label, fallback) => `<div class="ctl"><span>${label}</span><div class="colors"><input type="color" data-adv="${k}" value="${A[k] || fallback}"><small>${A[k] ? 'Custom' : 'From theme'}</small>${A[k] ? `<button class="mini" data-set="adv-reset" data-k="${k}">Reset</button>` : ''}</div><span></span></div>`;
-  const B = BASES.find(b => b.id === A.base) || BASES[0];
-  const tog = (k, label) => `<label class="toggle"><input type="checkbox" data-advb="${k}" ${A[k] ? 'checked' : ''}><i></i>${label}</label>`;
-  return `<div class="adv-zone">
-  <h4>Base theme ${PILL}</h4>
-  <div class="bases">${BASES.map(b => `<button class="base ${A.base === b.id ? 'on' : ''}" data-set="base" data-id="${b.id}"><i style="background:linear-gradient(135deg,${b.bg} 0 45%,${b.surface} 45% 75%,${data.settings.themeA} 75%)"></i>${b.name}</button>`).join('')}</div>
-  <h4>Custom colours ${PILL}</h4>
-  ${color('bg', 'Background', B.bg)}${color('surface', 'Panels & menus', B.surface)}${color('tx', 'Text', B.tx)}${color('glowC', 'Glow colour', B.c)}
-  <h4>Look & feel ${PILL}</h4>
-  <div class="ctl"><span>Font</span>${dropdown('font', FONTS.map(f => ({ v: f.v, l: f.l })), A.font, v => { data.adv.font = v; saveNow(); render(); openSettings(); })}<span></span></div>
-  ${slider('zoom', 'Interface size', 80, 130, '%', 5)}${slider('glow', 'Background glow', 0, 200, '%', 5)}${slider('blur', 'Glass blur', 0, 200, '%', 5)}${slider('radius', 'Corner roundness', 0, 200, '%', 5)}
-  <h4>Layout ${PILL}</h4>
-  ${slider('sideW', 'Sidebar width', 200, 440, 'px', 4)}<small class="mu" style="margin:-2px 0 8px">Tip: you can also drag the sidebar's right edge. Double-click the edge to reset it.</small>
-  ${slider('cardMin', 'Card size', 240, 440, 'px', 10)}
-  <div class="toggles">${tog('showStats', 'Show the stats row')}${tog('showTags', 'Show tags on cards')}${tog('showUpdated', 'Show “updated” time on cards')}</div>
-  <h4>Behaviour ${PILL}</h4>
-  <label class="ctl"><span>Custom greeting</span><input data-adv="greeting" value="${esc(A.greeting)}" placeholder="Automatic (Good morning, …)"><span></span></label>
-  <small class="mu" style="margin:-2px 0 8px">Use {name} for your name, e.g. “Let's build, {name} 🚀”.</small>
-  <div class="ctl"><span>New projects start as</span>${dropdown('defstatus', [{ v: '', l: 'First status in the list' }, ...data.statuses.map(st => ({ v: st.id, l: st.name, c: st.color }))], A.defaultStatus, v => { data.adv.defaultStatus = v; saveNow(); openSettings(); })}<span></span></div>
-  <h4>Keyboard shortcuts ${PILL}</h4>
-  <div class="keys"><kbd>Ctrl + N</kbd><span>New project</span><kbd>Ctrl + F</kbd><span>Search</span><kbd>Esc</kbd><span>Close a panel or menu</span><kbd>Enter</kbd><span>Add a step or log entry</span><kbd>Win + .</kbd><span>Emoji picker (for project icons)</span></div>
-  <h4>Data ${PILL}</h4>
-  <div class="row-btns">${bridge && bridge.openData ? '<button class="ghost" data-set="open-data">📂 Open data folder</button>' : ''}<button class="ghost danger" data-set="adv-reset-all">Reset advanced settings</button></div>
+  const counts = Object.fromEntries(ADV_TABS.map(t => [t.id, ADV_OPTIONS.filter(o => o.tab === t.id && o.k && JSON.stringify(data.adv[o.k]) !== JSON.stringify(o.def)).length]));
+  return `<div class="adv-zone ${advQuery ? 'searching' : ''}" data-active="${advTab}">
+    <div class="adv-bar"><input class="adv-search" data-advq value="${esc(advQuery)}" placeholder="🔍 Search ${ADV_OPTIONS.filter(o => o.k).length} advanced options…"></div>
+    <div class="adv-tabs">${ADV_TABS.map(t => `<button data-set="adv-tab" data-tab="${t.id}" class="${advTab === t.id ? 'on' : ''}">${t.label}${counts[t.id] ? `<em>${counts[t.id]}</em>` : ''}</button>`).join('')}</div>
+    <div class="adv-body">${ADV_OPTIONS.map(advRow).join('')}<p class="adv-empty mu">No options match your search.</p></div>
   </div>`;
+}
+function filterAdv() {
+  const z = $('.adv-zone', S); if (!z) return;
+  const q = advQuery.trim().toLowerCase();
+  z.classList.toggle('searching', !!q);
+  let any = false;
+  z.querySelectorAll('.opt').forEach(el => {
+    const hit = !q || (el.textContent + ' ' + (el.dataset.label || '')).toLowerCase().includes(q);
+    el.classList.toggle('miss', !hit); if (hit) any = true;
+  });
+  z.classList.toggle('none', !!q && !any);
+}
+function confetti() {
+  if (opt('motion') === 'off') return;
+  const c = document.createElement('canvas'), x = c.getContext('2d'), W = c.width = innerWidth, H = c.height = innerHeight;
+  c.className = 'confetti'; document.body.appendChild(c);
+  const cols = [data.settings.themeA, data.settings.themeB, '#ff7eb6', '#ffc46b', '#7be38a', '#ffffff'];
+  const ps = Array.from({ length: 160 }, () => ({ x: W / 2 + (Math.random() - .5) * 200, y: H * .55, vx: (Math.random() - .5) * 16, vy: -Math.random() * 18 - 6, s: Math.random() * 6 + 4, r: Math.random() * 6, vr: (Math.random() - .5) * .4, c: cols[Math.random() * cols.length | 0] }));
+  const t0 = performance.now();
+  (function frame(t) {
+    x.clearRect(0, 0, W, H);
+    ps.forEach(p => { p.vy += .45; p.vx *= .99; p.x += p.vx; p.y += p.vy; p.r += p.vr; x.save(); x.translate(p.x, p.y); x.rotate(p.r); x.fillStyle = p.c; x.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2); x.restore(); });
+    if (t - t0 < 2600) requestAnimationFrame(frame); else c.remove();
+  })(t0);
+}
+function download(name, text, type) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click();
+}
+function projectsMarkdown() {
+  const out = [`# ${data.profile.name || 'Eric'}'s projects`, '', `_Exported ${fmtDate(today())}_`, ''];
+  data.projects.forEach(p => {
+    const v = prog(p);
+    out.push(`## ${p.emoji} ${p.name}`, '', `**Status:** ${statusOf(p.status).name}${v != null ? ` · **Progress:** ${v}%` : ''}${p.tags.length ? ` · **Tags:** ${p.tags.join(', ')}` : ''}`, '');
+    if (p.desc) out.push(p.desc, '');
+    p.fields.filter(f => f.k || f.v).forEach(f => out.push(`- **${f.k}:** ${f.v}`));
+    if (p.fields.length) out.push('');
+    p.sections.forEach(sct => { out.push(`### ${sct.title}`, ''); sct.items.forEach(i => out.push(`- [${i.done ? 'x' : ' '}] ${i.text}`)); out.push(''); });
+    if (p.log.length) { out.push('### Log', ''); [...p.log].sort((a, b) => b.date.localeCompare(a.date)).forEach(l => out.push(`- ${fmtDate(l.date)}: ${l.text}`)); out.push(''); }
+  });
+  return out.join('\n');
 }
 let upd = { state: 'idle' };
 function updText(u) {
@@ -368,9 +474,10 @@ S.addEventListener('input', e => {
   else if (d.sc) { data.settings[d.sc] = t.value; }
   else if (d.stn !== undefined) data.statuses[d.stn].name = t.value;
   else if (d.stc !== undefined) data.statuses[d.stc].color = t.value;
+  else if (d.advq !== undefined) { advQuery = t.value; return filterAdv(); }
   else if (d.adv) {
     data.adv[d.adv] = t.type === 'range' ? +t.value : t.value;
-    const o = $(`[data-out="${d.adv}"]`, S); if (o) o.textContent = t.value + (d.adv === 'sideW' || d.adv === 'cardMin' ? 'px' : '%');
+    const o = $(`[data-out="${d.adv}"]`, S); if (o) o.textContent = t.value + (d.unit || '');
   }
   else return;
   save(); render();
@@ -378,7 +485,8 @@ S.addEventListener('input', e => {
 S.addEventListener('change', e => {
   const d = e.target.dataset;
   if (d.sb) { data.settings[d.sb] = e.target.checked; save(); render(); if (d.sb === 'adv') { openSettings(); toast(e.target.checked ? 'Advanced mode on' : 'Back to the standard look'); } }
-  if (d.advb) { data.adv[d.advb] = e.target.checked; save(); render(); }
+  if (d.advb) { data.adv[d.advb] = e.target.checked; save(); render(); openSettings(); }
+  if (d.adv && e.target.type === 'range') openSettings();
   if (d.sc || (d.adv && e.target.type === 'color')) openSettings();
 });
 S.addEventListener('click', async e => {
@@ -392,6 +500,17 @@ S.addEventListener('click', async e => {
     case 'del-status': if (filter === data.statuses[i].id) filter = 'all'; data.statuses.splice(i, 1); break;
     case 'status-up': move(data.statuses, i); break;
     case 'base': data.adv.base = b.dataset.id; data.adv.bg = data.adv.surface = data.adv.tx = data.adv.glowC = ''; break;
+    case 'adv-tab': advTab = b.dataset.tab; advQuery = ''; openSettings(); $('#sheet .adv-zone').scrollIntoView({ block: 'start' }); return;
+    case 'adv-choice': data.adv[b.dataset.k] = b.dataset.num ? +b.dataset.v : b.dataset.v; break;
+    case 'bg-pick': return $('#bgFile').click();
+    case 'bg-remove': data.adv.bgImage = ''; if (data.adv.bgStyle === 'image') data.adv.bgStyle = 'blobs'; break;
+    case 'theme-export': {
+      const { bgImage, ...rest } = data.adv;
+      download('eric-tracker-theme.json', JSON.stringify({ type: 'eric-tracker-theme', version: 1, themeA: data.settings.themeA, themeB: data.settings.themeB, adv: rest }, null, 2), 'application/json');
+      return toast('Theme exported');
+    }
+    case 'theme-import': return $('#themeFile').click();
+    case 'md-export': download(`projects-${today()}.md`, projectsMarkdown(), 'text/markdown'); return toast('Projects exported as Markdown');
     case 'adv-reset': data.adv[b.dataset.k] = ADV_DEFAULTS[b.dataset.k]; break;
     case 'adv-reset-all': { const before = JSON.stringify(data.adv); data.adv = { ...ADV_DEFAULTS }; saveNow(); render(); openSettings();
       return toast('Advanced settings reset', () => { data.adv = JSON.parse(before); saveNow(); render(); openSettings(); }); }
@@ -405,6 +524,31 @@ S.addEventListener('click', async e => {
 });
 const closeModal = () => $('#modal').classList.add('hidden');
 $('#modal').addEventListener('mousedown', e => { if (e.target.id === 'modal') closeModal(); });
+
+// ---------- background picture & theme import (Advanced mode) ----------
+$('#bgFile').onchange = e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  const img = new Image(), url = URL.createObjectURL(f);
+  img.onload = () => {
+    const k = Math.min(1, 1920 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+    data.adv.bgImage = c.toDataURL('image/jpeg', 0.85); data.adv.bgStyle = 'image'; saveNow(); render(); refreshSettings(); toast('Background picture set');
+  };
+  img.onerror = () => toast('Could not read that image');
+  img.src = url;
+};
+$('#themeFile').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const t = JSON.parse(await f.text()); if (t.type !== 'eric-tracker-theme' || !t.adv) throw 0;
+    const before = JSON.stringify({ adv: data.adv, a: data.settings.themeA, b: data.settings.themeB });
+    for (const k in t.adv) if (k in ADV_DEFAULTS && k !== 'bgImage') data.adv[k] = t.adv[k];
+    if (t.themeA) data.settings.themeA = t.themeA; if (t.themeB) data.settings.themeB = t.themeB;
+    data.settings.adv = true; saveNow(); render(); refreshSettings();
+    toast('Theme imported', () => { const o = JSON.parse(before); data.adv = o.adv; data.settings.themeA = o.a; data.settings.themeB = o.b; saveNow(); render(); refreshSettings(); });
+  } catch { toast('That file is not a theme'); }
+};
 
 // ---------- profile picture ----------
 $('#avatarBtn').onclick = () => $('#avatarFile').click();
@@ -436,14 +580,16 @@ $('#importFile').onchange = async e => {
 };
 
 // ---------- main view events ----------
-$('#nav').addEventListener('click', e => { const b = e.target.closest('[data-filter]'); if (b) { filter = b.dataset.filter; render(); } });
-$('#grid').addEventListener('click', e => { const c = e.target.closest('.card'); if (c) openProject(c.dataset.id); });
+$('#nav').addEventListener('click', e => { const b = e.target.closest('[data-filter]'); if (b) { filter = b.dataset.filter; data.settings.lastFilter = filter; save(); render(); } });
+$('#grid').addEventListener('click', e => { const c = e.target.closest('.card'); if (c && opt('openOn') !== 'double') openProject(c.dataset.id); });
+$('#grid').addEventListener('dblclick', e => { const c = e.target.closest('.card'); if (c && opt('openOn') === 'double') openProject(c.dataset.id); });
 $('#q').addEventListener('input', e => { query = e.target.value.toLowerCase(); renderGrid(); });
 $('#openSettings').onclick = openSettings;
 function newProject() {
-  const def = data.settings.adv && data.statuses.some(s => s.id === data.adv.defaultStatus) ? data.adv.defaultStatus : (data.statuses[0] || {}).id;
+  const def = data.statuses.some(s => s.id === opt('defaultStatus')) ? opt('defaultStatus') : (data.statuses[0] || {}).id;
   const st = data.statuses.some(s => s.id === filter) ? filter : def;
-  const p = normProject({ name: '', emoji: '✨', status: st, sections: [sec('Checklist', [])], log: [{ id: uid(), date: today(), text: 'Project started' }] });
+  const secs = String(opt('defSections')).split(',').map(x => x.trim()).filter(Boolean).map(t => sec(t, []));
+  const p = normProject({ name: '', emoji: String(opt('defEmoji')).trim() || '✨', status: st, progressMode: opt('defProgMode'), sections: secs, log: [{ id: uid(), date: today(), text: 'Project started' }] });
   data.projects.unshift(p); saveNow(); render(); openProject(p.id); setTimeout(() => $('.name-in', D).focus(), 250);
 }
 $('#add').onclick = newProject;
@@ -464,9 +610,19 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && document.querySelector('.dd-menu')) return closeDD();
   if (e.key === 'Escape') { if (!$('#modal').classList.contains('hidden')) closeModal(); else if (openId) closeDrawer(); }
   if (e.ctrlKey && e.key.toLowerCase() === 'n') { e.preventDefault(); newProject(); }
-  if (e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); $('#q').focus(); }
+  if (e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); if (!opt('showSearch')) toast('The search box is hidden (Advanced → Layout)'); else $('#q').focus(); }
+  if (e.ctrlKey && e.key.toLowerCase() === 'd') { e.preventDefault(); toggleAdvanced(); }
+  if (e.ctrlKey && e.key.toLowerCase() === 'b' && data.settings.adv) { e.preventDefault(); data.adv.sideHidden = !data.adv.sideHidden; saveNow(); render(); refreshSettings(); }
+  if (e.ctrlKey && e.key === ',') { e.preventDefault(); openSettings(); }
 });
+function refreshSettings() { if (!$('#modal').classList.contains('hidden')) openSettings(); }
+function toggleAdvanced() {
+  data.settings.adv = !data.settings.adv; saveNow(); render(); refreshSettings();
+  toast(data.settings.adv ? '⚡ Advanced mode on (Ctrl + D)' : 'Standard look (Ctrl + D)');
+}
 setInterval(() => { if (!openId) renderGrid(); }, 60000);
+filter = opt('startView') === 'pinned' ? 'pinned' : opt('startView') === 'last' && data.settings.lastFilter ? data.settings.lastFilter : 'all';
+if (filter !== 'all' && filter !== 'pinned' && !data.statuses.some(x => x.id === filter)) filter = 'all';
 
 // ---------- resizable sidebar (Advanced mode) ----------
 (() => {
@@ -474,8 +630,8 @@ setInterval(() => { if (!openId) renderGrid(); }, 60000);
   document.querySelector('aside').appendChild(h);
   h.addEventListener('mousedown', e => {
     if (!data.settings.adv) return; e.preventDefault(); document.body.classList.add('resizing');
-    const left = document.querySelector('aside').getBoundingClientRect().left;
-    const move = ev => { data.adv.sideW = Math.max(200, Math.min(440, Math.round(ev.clientX - left))); applyTheme(); };
+    const r = document.querySelector('aside').getBoundingClientRect(), right = opt('sidePos') === 'right';
+    const move = ev => { data.adv.sideW = Math.max(200, Math.min(440, Math.round(right ? r.right - ev.clientX : ev.clientX - r.left))); applyTheme(); };
     const up = () => { document.body.classList.remove('resizing'); removeEventListener('mousemove', move); removeEventListener('mouseup', up); saveNow(); if (!$('#modal').classList.contains('hidden')) openSettings(); };
     addEventListener('mousemove', move); addEventListener('mouseup', up);
   });
