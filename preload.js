@@ -1,8 +1,11 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webFrame } = require('electron');
 contextBridge.exposeInMainWorld('api', {
   load: () => ipcRenderer.sendSync('data-load'),
   save: (json) => ipcRenderer.sendSync('data-save', json),
   version: () => ipcRenderer.sendSync('version'),
+  setZoom: (f) => webFrame.setZoomFactor(f),
+  titlebar: (color, symbolColor) => ipcRenderer.send('titlebar', color, symbolColor),
+  openData: () => ipcRenderer.invoke('open-data'),
   copy: (text) => ipcRenderer.invoke('copy', text),
   updateState: () => ipcRenderer.invoke('update-state'),
   checkUpdate: () => ipcRenderer.invoke('update-check'),

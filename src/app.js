@@ -71,16 +71,30 @@ function ago(ms) {
 }
 function ring(v, col, size = 62, sw = 6) {
   const r = size / 2 - sw / 2 - 1, C = 2 * Math.PI * r, c = size / 2;
-  return `<div class="ring" style="width:${size}px;height:${size}px"><svg width="${size}" height="${size}"><circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="${sw}"/>${v == null ? '' : `<circle class="arc" cx="${c}" cy="${c}" r="${r}" fill="none" stroke="${col}" stroke-width="${sw}" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - v / 100)}"/>`}</svg><span>${v == null ? '–' : v + '%'}</span></div>`;
+  return `<div class="ring" style="width:${size}px;height:${size}px"><svg width="${size}" height="${size}"><circle cx="${c}" cy="${c}" r="${r}" fill="none" style="stroke:rgba(var(--w),.1)" stroke-width="${sw}"/>${v == null ? '' : `<circle class="arc" cx="${c}" cy="${c}" r="${r}" fill="none" stroke="${col}" stroke-width="${sw}" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - v / 100)}"/>`}</svg><span>${v == null ? '–' : v + '%'}</span></div>`;
 }
 function avatarHTML() { const a = data.profile.avatar; return a ? `<img src="${a}" alt="">` : `<span>${esc((data.profile.name || 'E')[0].toUpperCase())}</span>`; }
 
 // ---------- theme ----------
+// Advanced settings only take effect while Advanced mode is on; off = the standard look.
+let lastTitlebar = '';
 function applyTheme() {
-  const s = data.settings, r = document.documentElement.style;
-  r.setProperty('--a', s.themeA); r.setProperty('--b', s.themeB);
-  document.body.classList.toggle('noanim', !s.anim);
-  document.body.classList.toggle('compact', !!s.compact);
+  const s = data.settings, A = data.adv, on = !!s.adv, r = document.documentElement.style, cl = document.body.classList;
+  const B = (on && BASES.find(b => b.id === A.base)) || BASES[0];
+  const bg = (on && A.bg) || B.bg;
+  const vars = {
+    '--a': s.themeA, '--b': s.themeB, '--bg': bg, '--surface': (on && A.surface) || B.surface,
+    '--title': on && A.bg ? bg : B.title, '--side': B.side, '--tx': (on && A.tx) || B.tx, '--mu': B.mu, '--w': B.w,
+    '--c': (on && A.glowC) || B.c, '--glow': on ? A.glow / 100 : 1, '--bs': on ? A.blur / 100 : 1, '--rs': on ? A.radius / 100 : 1,
+    '--font': ((on && FONTS.find(f => f.v === A.font)) || FONTS[0]).css,
+    '--cardmin': (on ? A.cardMin : 310) + 'px', '--sidew': (on ? A.sideW : 256) + 'px',
+  };
+  for (const k in vars) r.setProperty(k, vars[k]);
+  cl.toggle('noanim', !s.anim); cl.toggle('compact', !!s.compact); cl.toggle('adv', on); cl.toggle('light', !!B.light);
+  cl.toggle('no-stats', on && !A.showStats); cl.toggle('no-tags', on && !A.showTags); cl.toggle('no-upd', on && !A.showUpdated);
+  if (bridge && bridge.setZoom) bridge.setZoom(on ? A.zoom / 100 : 1);
+  const tb = vars['--title'] + '|' + (B.light ? '#3a3f5c' : '#c9cdea');
+  if (bridge && bridge.titlebar && tb !== lastTitlebar) { lastTitlebar = tb; bridge.titlebar(...tb.split('|')); }
 }
 
 // ---------- main view ----------
@@ -91,7 +105,8 @@ function render() {
   $('#pname').textContent = P.name || 'Eric'; $('#ptag').textContent = P.tagline || '';
   $('#ver').textContent = bridge ? 'v' + bridge.version() : '';
   const h = new Date().getHours();
-  $('#greet').textContent = `${h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'}, ${P.name || 'Eric'} 👋`;
+  const custom = data.settings.adv && data.adv.greeting.trim();
+  $('#greet').textContent = custom ? custom.replace(/\{name\}/gi, P.name || 'Eric') : `${h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'}, ${P.name || 'Eric'} 👋`;
   $('#sub').textContent = ps.length ? `You're tracking ${ps.length} project${ps.length > 1 ? 's' : ''}. Keep building.` : 'Your workshop is ready. Add your first project.';
   $('#sortDD').innerHTML = dropdown('sort', [{ v: 'manual', l: 'My order (drag)' }, { v: 'updated', l: 'Recently updated' }, { v: 'progress', l: 'Progress' }, { v: 'name', l: 'Name' }],
     data.settings.sort, v => { data.settings.sort = v; save(); render(); });
@@ -193,6 +208,7 @@ function autosize(t) { t.style.height = 'auto'; t.style.height = t.scrollHeight 
 function refreshRing() { const p = cur(); if (p) $('#dring').innerHTML = ring(prog(p), colorOf(p), 92, 9); }
 
 const D = $('#drawer');
+document.querySelector('#drawerWrap .scrim').addEventListener('click', () => closeDrawer());
 D.addEventListener('input', e => {
   const t = e.target, d = t.dataset, p = cur(); if (!p) return;
   if (t.tagName === 'TEXTAREA') autosize(t);
@@ -256,7 +272,7 @@ D.addEventListener('click', e => {
 
 // ---------- settings ----------
 function openSettings() {
-  const s = data.settings, P = data.profile;
+  const s = data.settings, P = data.profile, keep = $('#sheet').scrollTop;
   $('#sheet').innerHTML = `<div class="sheet-head"><h2>Settings</h2><button class="icon" data-set="close">✕</button></div>
   <h4>Profile</h4>
   <div class="profile-row">
@@ -271,6 +287,9 @@ function openSettings() {
     <label class="toggle"><input type="checkbox" data-sb="compact" ${s.compact ? 'checked' : ''}><i></i>Compact cards</label>
     <label class="toggle"><input type="checkbox" data-sb="showNext" ${s.showNext ? 'checked' : ''}><i></i>Show “Next step” on cards</label>
   </div>
+  <div class="adv-head"><div><b>Advanced mode</b><p>More themes, colours, fonts, sizes, a resizable sidebar and extra options. Turn it off any time to go back to the standard look. Your advanced settings are kept.</p></div>
+    <label class="toggle"><input type="checkbox" data-sb="adv" ${s.adv ? 'checked' : ''}><i></i></label></div>
+  ${s.adv ? advancedHTML() : ''}
   <h4>Statuses <button class="mini" data-set="add-status">+ Add status</button></h4>
   <div class="statuses">${data.statuses.map((st, i) => { const n = data.projects.filter(p => p.status === st.id).length;
     return `<div class="status-row"><input type="color" data-stc="${i}" value="${st.color}"><input data-stn="${i}" value="${esc(st.name)}"><small class="mu">${n} project${n === 1 ? '' : 's'}</small><button class="x" data-set="status-up" data-i="${i}" title="Move up">↑</button>${n ? '<button class="x" style="visibility:hidden">✕</button>' : `<button class="x" data-set="del-status" data-i="${i}" title="Delete status">✕</button>`}</div>`; }).join('')}</div>
@@ -279,7 +298,37 @@ function openSettings() {
   <h4>Backup</h4>
   <div class="row-btns"><button class="ghost" data-set="export">⬇ Export backup</button><button class="ghost" data-set="import">⬆ Import backup</button></div>`;
   $('#modal').classList.remove('hidden');
+  $('#sheet').scrollTop = keep;
   fillUpdBox();
+}
+const PILL = '<span class="adv-pill">Advanced</span>';
+function advancedHTML() {
+  const A = data.adv;
+  const slider = (k, label, min, max, unit, step = 1) => `<label class="ctl"><span>${label}</span><input type="range" data-adv="${k}" min="${min}" max="${max}" step="${step}" value="${A[k]}"><output data-out="${k}">${A[k]}${unit}</output></label>`;
+  const color = (k, label, fallback) => `<div class="ctl"><span>${label}</span><div class="colors"><input type="color" data-adv="${k}" value="${A[k] || fallback}"><small>${A[k] ? 'Custom' : 'From theme'}</small>${A[k] ? `<button class="mini" data-set="adv-reset" data-k="${k}">Reset</button>` : ''}</div><span></span></div>`;
+  const B = BASES.find(b => b.id === A.base) || BASES[0];
+  const tog = (k, label) => `<label class="toggle"><input type="checkbox" data-advb="${k}" ${A[k] ? 'checked' : ''}><i></i>${label}</label>`;
+  return `<div class="adv-zone">
+  <h4>Base theme ${PILL}</h4>
+  <div class="bases">${BASES.map(b => `<button class="base ${A.base === b.id ? 'on' : ''}" data-set="base" data-id="${b.id}"><i style="background:linear-gradient(135deg,${b.bg} 0 45%,${b.surface} 45% 75%,${data.settings.themeA} 75%)"></i>${b.name}</button>`).join('')}</div>
+  <h4>Custom colours ${PILL}</h4>
+  ${color('bg', 'Background', B.bg)}${color('surface', 'Panels & menus', B.surface)}${color('tx', 'Text', B.tx)}${color('glowC', 'Glow colour', B.c)}
+  <h4>Look & feel ${PILL}</h4>
+  <div class="ctl"><span>Font</span>${dropdown('font', FONTS.map(f => ({ v: f.v, l: f.l })), A.font, v => { data.adv.font = v; saveNow(); render(); openSettings(); })}<span></span></div>
+  ${slider('zoom', 'Interface size', 80, 130, '%', 5)}${slider('glow', 'Background glow', 0, 200, '%', 5)}${slider('blur', 'Glass blur', 0, 200, '%', 5)}${slider('radius', 'Corner roundness', 0, 200, '%', 5)}
+  <h4>Layout ${PILL}</h4>
+  ${slider('sideW', 'Sidebar width', 200, 440, 'px', 4)}<small class="mu" style="margin:-2px 0 8px">Tip: you can also drag the sidebar's right edge. Double-click the edge to reset it.</small>
+  ${slider('cardMin', 'Card size', 240, 440, 'px', 10)}
+  <div class="toggles">${tog('showStats', 'Show the stats row')}${tog('showTags', 'Show tags on cards')}${tog('showUpdated', 'Show “updated” time on cards')}</div>
+  <h4>Behaviour ${PILL}</h4>
+  <label class="ctl"><span>Custom greeting</span><input data-adv="greeting" value="${esc(A.greeting)}" placeholder="Automatic (Good morning, …)"><span></span></label>
+  <small class="mu" style="margin:-2px 0 8px">Use {name} for your name, e.g. “Let's build, {name} 🚀”.</small>
+  <div class="ctl"><span>New projects start as</span>${dropdown('defstatus', [{ v: '', l: 'First status in the list' }, ...data.statuses.map(st => ({ v: st.id, l: st.name, c: st.color }))], A.defaultStatus, v => { data.adv.defaultStatus = v; saveNow(); openSettings(); })}<span></span></div>
+  <h4>Keyboard shortcuts ${PILL}</h4>
+  <div class="keys"><kbd>Ctrl + N</kbd><span>New project</span><kbd>Ctrl + F</kbd><span>Search</span><kbd>Esc</kbd><span>Close a panel or menu</span><kbd>Enter</kbd><span>Add a step or log entry</span><kbd>Win + .</kbd><span>Emoji picker (for project icons)</span></div>
+  <h4>Data ${PILL}</h4>
+  <div class="row-btns">${bridge && bridge.openData ? '<button class="ghost" data-set="open-data">📂 Open data folder</button>' : ''}<button class="ghost danger" data-set="adv-reset-all">Reset advanced settings</button></div>
+  </div>`;
 }
 let upd = { state: 'idle' };
 function updText(u) {
@@ -319,10 +368,19 @@ S.addEventListener('input', e => {
   else if (d.sc) { data.settings[d.sc] = t.value; }
   else if (d.stn !== undefined) data.statuses[d.stn].name = t.value;
   else if (d.stc !== undefined) data.statuses[d.stc].color = t.value;
+  else if (d.adv) {
+    data.adv[d.adv] = t.type === 'range' ? +t.value : t.value;
+    const o = $(`[data-out="${d.adv}"]`, S); if (o) o.textContent = t.value + (d.adv === 'sideW' || d.adv === 'cardMin' ? 'px' : '%');
+  }
   else return;
   save(); render();
 });
-S.addEventListener('change', e => { const d = e.target.dataset; if (d.sb) { data.settings[d.sb] = e.target.checked; save(); render(); } if (d.sc) openSettings(); });
+S.addEventListener('change', e => {
+  const d = e.target.dataset;
+  if (d.sb) { data.settings[d.sb] = e.target.checked; save(); render(); if (d.sb === 'adv') { openSettings(); toast(e.target.checked ? 'Advanced mode on' : 'Back to the standard look'); } }
+  if (d.advb) { data.adv[d.advb] = e.target.checked; save(); render(); }
+  if (d.sc || (d.adv && e.target.type === 'color')) openSettings();
+});
 S.addEventListener('click', async e => {
   const b = e.target.closest('[data-set]'); if (!b) return; const a = b.dataset.set, i = +b.dataset.i;
   switch (a) {
@@ -333,6 +391,11 @@ S.addEventListener('click', async e => {
     case 'add-status': data.statuses.push({ id: uid(), name: 'New status', color: SWATCH[data.statuses.length % SWATCH.length] }); break;
     case 'del-status': if (filter === data.statuses[i].id) filter = 'all'; data.statuses.splice(i, 1); break;
     case 'status-up': move(data.statuses, i); break;
+    case 'base': data.adv.base = b.dataset.id; data.adv.bg = data.adv.surface = data.adv.tx = data.adv.glowC = ''; break;
+    case 'adv-reset': data.adv[b.dataset.k] = ADV_DEFAULTS[b.dataset.k]; break;
+    case 'adv-reset-all': { const before = JSON.stringify(data.adv); data.adv = { ...ADV_DEFAULTS }; saveNow(); render(); openSettings();
+      return toast('Advanced settings reset', () => { data.adv = JSON.parse(before); saveNow(); render(); openSettings(); }); }
+    case 'open-data': return bridge.openData();
     case 'export': return exportData();
     case 'import': return $('#importFile').click();
     case 'update-check': if (bridge) { upd = { state: 'checking' }; fillUpdBox(); upd = await bridge.checkUpdate(); fillUpdBox(); showUpdBanner(); } return;
@@ -378,7 +441,8 @@ $('#grid').addEventListener('click', e => { const c = e.target.closest('.card');
 $('#q').addEventListener('input', e => { query = e.target.value.toLowerCase(); renderGrid(); });
 $('#openSettings').onclick = openSettings;
 function newProject() {
-  const st = data.statuses.some(s => s.id === filter) ? filter : (data.statuses[0] || {}).id;
+  const def = data.settings.adv && data.statuses.some(s => s.id === data.adv.defaultStatus) ? data.adv.defaultStatus : (data.statuses[0] || {}).id;
+  const st = data.statuses.some(s => s.id === filter) ? filter : def;
   const p = normProject({ name: '', emoji: '✨', status: st, sections: [sec('Checklist', [])], log: [{ id: uid(), date: today(), text: 'Project started' }] });
   data.projects.unshift(p); saveNow(); render(); openProject(p.id); setTimeout(() => $('.name-in', D).focus(), 250);
 }
@@ -403,4 +467,18 @@ document.addEventListener('keydown', e => {
   if (e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); $('#q').focus(); }
 });
 setInterval(() => { if (!openId) renderGrid(); }, 60000);
+
+// ---------- resizable sidebar (Advanced mode) ----------
+(() => {
+  const h = document.createElement('div'); h.className = 'side-handle'; h.title = 'Drag to resize · double-click to reset';
+  document.querySelector('aside').appendChild(h);
+  h.addEventListener('mousedown', e => {
+    if (!data.settings.adv) return; e.preventDefault(); document.body.classList.add('resizing');
+    const left = document.querySelector('aside').getBoundingClientRect().left;
+    const move = ev => { data.adv.sideW = Math.max(200, Math.min(440, Math.round(ev.clientX - left))); applyTheme(); };
+    const up = () => { document.body.classList.remove('resizing'); removeEventListener('mousemove', move); removeEventListener('mouseup', up); saveNow(); if (!$('#modal').classList.contains('hidden')) openSettings(); };
+    addEventListener('mousemove', move); addEventListener('mouseup', up);
+  });
+  h.addEventListener('dblclick', () => { data.adv.sideW = ADV_DEFAULTS.sideW; applyTheme(); saveNow(); });
+})();
 render();

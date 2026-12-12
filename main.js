@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, ipcMain, clipboard, screen } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, clipboard, screen, shell } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const fs = require('fs');
 const path = require('path');
@@ -30,6 +30,12 @@ ipcMain.on('data-save', (e, json) => {
 });
 ipcMain.on('version', (e) => { e.returnValue = app.getVersion(); });
 ipcMain.handle('copy', (_e, t) => clipboard.writeText(String(t)));
+ipcMain.handle('open-data', () => shell.openPath(app.getPath('userData')));
+const hex = (c) => (/^#[0-9a-f]{6}$/i.test(c) ? c : null);
+ipcMain.on('titlebar', (_e, color, symbolColor) => {
+  if (!win || !hex(color) || !hex(symbolColor)) return;
+  try { win.setTitleBarOverlay({ color, symbolColor, height: 40 }); win.setBackgroundColor(color); } catch {}
+});
 
 // ---------- auto-update from GitHub Releases ----------
 function sendUpdate(s) { updateState = s; if (win && !win.isDestroyed()) win.webContents.send('update-state', s); }
