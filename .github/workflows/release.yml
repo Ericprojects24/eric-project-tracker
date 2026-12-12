@@ -1,12 +1,11 @@
 name: Build & release (Windows)
 
-# Runs when package.json changes on main (i.e. a version bump), or manually.
-# electron-builder creates the GitHub release and its vX.Y.Z tag itself;
-# if that version is already released, nothing is republished.
+# Runs when package.json (a version bump) or this workflow changes on main, or manually.
+# If that version is already released, nothing is republished.
 on:
   push:
     branches: [main]
-    paths: ['package.json']
+    paths: ['package.json', '.github/workflows/release.yml']
   workflow_dispatch:
 
 permissions:
@@ -16,12 +15,21 @@ jobs:
   release:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Create version tag (vX.Y.Z) if it doesn't exist yet
+        shell: bash
+        run: |
+          V="v$(node -p "require('./package.json').version")"
+          if git ls-remote --exit-code --tags origin "refs/tags/$V" >/dev/null; then
+            echo "Tag $V already exists"
+          else
+            git tag "$V" && git push origin "$V"
+          fi
       - name: Build installer and publish GitHub release
         run: npx electron-builder --win --publish always
         env:
