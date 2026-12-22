@@ -141,8 +141,9 @@ function render() {
   const custom = String(opt('greeting')).trim();
   $('#greet').textContent = custom ? custom.replace(/\{name\}/gi, P.name || 'Eric') : `${h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'}, ${P.name || 'Eric'} 👋`;
   $('#sub').textContent = ps.length ? `You're tracking ${ps.length} project${ps.length > 1 ? 's' : ''}. Keep building.` : 'Your workshop is ready. Add your first project.';
-  $('#sortDD').innerHTML = dropdown('sort', [{ v: 'manual', l: 'My order (drag)' }, { v: 'updated', l: 'Recently updated' }, { v: 'progress', l: 'Progress' }, { v: 'name', l: 'Name' }],
-    data.settings.sort, v => { data.settings.sort = v; save(); render(); });
+  $('#sortDD').innerHTML = dropdown('sort', data.settings.adv ? [...SORTS_BASIC, ...SORTS_ADV] : SORTS_BASIC,
+    sortKey(), v => { data.settings.sort = v; save(); render(); });
+  $('#advTools').innerHTML = advToolsHTML();
 
   const all = ps.flatMap(tracked), withP = ps.map(prog).filter(v => v != null);
   const last = ps.reduce((a, p) => Math.max(a, p.updated), 0);
@@ -175,23 +176,123 @@ function progHTML(v, col) {
     default: return ring(v, col, 62, opt('ringWidth'));
   }
 }
-function renderGrid() {
-  let list = data.projects.filter(p => (filter === 'all' || (filter === 'pinned' ? p.pinned : p.status === filter)) &&
-    [p.name, p.desc, p.tags.join(' '), ...p.fields.map(f => f.v), ...p.sections.flatMap(s => s.items.map(i => i.text))].join(' ').toLowerCase().includes(query));
-  const s = data.settings.sort;
-  if (s === 'name') list.sort((a, b) => a.name.localeCompare(b.name));
-  if (s === 'progress') list.sort((a, b) => (prog(b) ?? -1) - (prog(a) ?? -1));
-  if (s === 'updated') list.sort((a, b) => b.updated - a.updated);
-  list.sort((a, b) => b.pinned - a.pinned);
-  const drag = s === 'manual';
-  $('#grid').innerHTML = list.length ? list.map((p, i) => {
-    const st = statusOf(p.status), col = colorOf(p), v = prog(p), it = tracked(p), nx = nextStep(p);
-    return `<div class="card ${openId === p.id ? 'sel' : ''}" data-id="${p.id}" ${drag ? 'draggable="true"' : ''} style="--col:${col};animation-delay:${Math.min(i, 12) * 40}ms">
+const SORTS_BASIC = [{ v: 'manual', l: 'My order (drag)' }, { v: 'updated', l: 'Recently updated' }, { v: 'progress', l: 'Progress' }, { v: 'name', l: 'Name' }];
+const SORTS_ADV = [{ v: 'created', l: 'Newest first' }, { v: 'status', l: 'Status' }, { v: 'left', l: 'Fewest steps left' }, { v: 'steps', l: 'Most steps' },
+  { v: 'logged', l: 'Last log entry' }, { v: 'tag', l: 'Tag (A–Z)' }, { v: 'color', l: 'Colour' }];
+// Extra sorts only count while Advanced mode is on; otherwise fall back to "My order".
+const sortKey = () => { const s = data.settings.sort; return SORTS_BASIC.some(o => o.v === s) || (data.settings.adv && SORTS_ADV.some(o => o.v === s)) ? s : 'manual'; };
+const VIEWS = [['grid', '▦', 'Cards'], ['list', '☰', 'List'], ['board', '▥', 'Board']];
+const FILTER_KEYS = ['hideComplete', 'onlyNext', 'progMin', 'progMax', 'tagFilter'];
+const filtersOn = () => data.settings.adv ? FILTER_KEYS.filter(k => JSON.stringify(opt(k)) !== JSON.stringify(ADV_DEFAULTS[k])).length : 0;
+const allTags = () => [...new Set(data.projects.flatMap(p => p.tags.map(t => t.trim()).filter(Boolean)))].sort((a, b) => a.localeCompare(b));
+
+function advToolsHTML() {
+  if (!data.settings.adv || !opt('showToolbar')) return '';
+  const n = filtersOn(), v = opt('view');
+  return `<button class="tbtn ${opt('sortRev') ? 'on' : ''}" data-tool="rev" title="Reverse the order">⇅</button>
+    <div class="vseg">${VIEWS.map(([k, ic, l]) => `<button class="${v === k ? 'on' : ''}" data-tool="view" data-v="${k}" title="${l} view">${ic}</button>`).join('')}</div>
+    ${n ? `<button class="tbtn fchip" data-tool="clear" title="Clear filters">Filters ${n} ✕</button>` : ''}`;
+}
+
+function visibleProjects() {
+  const A = data.settings.adv, scope = opt('searchScope');
+  let list = data.projects.filter(p => {
+    if (!(filter === 'all' || (filter === 'pinned' ? p.pinned : p.status === filter))) return false;
+    if (query) {
+      const steps = p.sections.flatMap(s => s.items.map(i => i.text));
+      const hay = scope === 'names' ? [p.name] : scope === 'steps' ? steps : [p.name, p.desc, p.tags.join(' '), ...p.fields.map(f => f.v), ...steps];
+      if (!hay.join(' ').toLowerCase().includes(query)) return false;
+    }
+    if (!A) return true;
+    const v = prog(p);
+    if (opt('hideComplete') && v === 100) return false;
+    if (opt('onlyNext') && !nextStep(p)) return false;
+    if ((opt('progMin') > 0 || opt('progMax') < 100) && (v == null || v < opt('progMin') || v > opt('progMax'))) return false;
+    const tf = opt('tagFilter');
+    if (tf.length && !p.tags.some(t => tf.includes(t.trim()))) return false;
+    return true;
+  });
+  const s = sortKey(), stIdx = id => { const i = data.statuses.findIndex(x => x.id === id); return i < 0 ? 99 : i; };
+  const left = p => tracked(p).filter(i => !i.done).length, lastLog = p => p.log.reduce((a, l) => l.date > a ? l.date : a, '');
+  const cmp = {
+    name: (a, b) => a.name.localeCompare(b.name),
+    progress: (a, b) => (prog(b) ?? -1) - (prog(a) ?? -1),
+    updated: (a, b) => b.updated - a.updated,
+    created: (a, b) => b.created - a.created,
+    status: (a, b) => stIdx(a.status) - stIdx(b.status) || a.name.localeCompare(b.name),
+    left: (a, b) => (tracked(a).length ? left(a) : 1e9) - (tracked(b).length ? left(b) : 1e9),
+    steps: (a, b) => tracked(b).length - tracked(a).length,
+    logged: (a, b) => lastLog(b).localeCompare(lastLog(a)),
+    tag: (a, b) => (a.tags[0] || '\uffff').localeCompare(b.tags[0] || '\uffff'),
+    color: (a, b) => colorOf(a).localeCompare(colorOf(b)),
+  }[s];
+  if (cmp) list.sort(cmp);
+  if (A && opt('sortRev')) list.reverse();
+  if (!A || opt('pinnedFirst')) list.sort((a, b) => b.pinned - a.pinned);
+  return list;
+}
+
+function groupsOf(list) {
+  const g = data.settings.adv ? opt('groupBy') : 'none';
+  if (g === 'none') return [{ name: null, items: list }];
+  const map = new Map(), add = (k, name, color, p) => { if (!map.has(k)) map.set(k, { name, color, items: [] }); map.get(k).items.push(p); };
+  if (g === 'status') data.statuses.forEach(s => map.set(s.id, { name: s.name, color: s.color, items: [] }));
+  if (g === 'progress') [['0', 'Not started'], ['1', 'In progress'], ['2', 'Finished'], ['3', 'Not tracked']].forEach(([k, n]) => map.set(k, { name: n, items: [] }));
+  for (const p of list) {
+    if (g === 'status') { const st = statusOf(p.status); add(p.status, st.name, st.color, p); }
+    else if (g === 'tag') { const t = (p.tags[0] || '').trim(); add(t ? 't:' + t : '~', t || 'No tag', null, p); }
+    else { const v = prog(p); add(v == null ? '3' : v === 100 ? '2' : v === 0 ? '0' : '1', '', null, p); }
+  }
+  let out = [...map.values()].filter(x => x.items.length);
+  if (g === 'tag') out.sort((a, b) => (a.name === 'No tag') - (b.name === 'No tag') || a.name.localeCompare(b.name));
+  return out;
+}
+
+function cardHTML(p, i, drag) {
+  const st = statusOf(p.status), col = colorOf(p), v = prog(p), it = tracked(p), nx = nextStep(p);
+  return `<div class="card ${openId === p.id ? 'sel' : ''}" data-id="${p.id}" ${drag ? 'draggable="true"' : ''} style="--col:${col};animation-delay:${Math.min(i, 12) * 40}ms">
       <div class="row top"><div class="ttl"><div class="emo">${esc(p.emoji)}</div><div><span class="badge" style="background:${st.color}">${esc(st.name)}</span>${p.pinned ? '<span class="pin">★</span>' : ''}<h3>${esc(p.name)}</h3></div></div>${progHTML(v, col)}</div>
       <p class="desc">${esc(p.desc) || '<i>No description yet.</i>'}</p>
       ${data.settings.showNext && nx ? `<div class="next"><b>Next</b>${esc(nx.text)}</div>` : ''}
       <div class="tags">${p.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}${it.length ? `<span class="tag steps">✓ ${it.filter(x => x.done).length}/${it.length}</span>` : ''}<span class="tag upd">${ago(p.updated)}</span></div>${opt('progStyle') === 'bar' && v != null ? `<div class="pbar"><i style="width:${v}%"></i></div>` : ''}</div>`;
-  }).join('') : `<div class="empty"><h2>${data.projects.length ? 'Nothing matches' : 'No projects yet'}</h2><p>${data.projects.length ? 'Try a different filter or search.' : 'Add the things you\'ve built or are building.'}</p></div>`;
+}
+function rowHTML(p, i, drag) {
+  const st = statusOf(p.status), col = colorOf(p), v = prog(p), it = tracked(p), nx = nextStep(p);
+  return `<div class="card lrow ${openId === p.id ? 'sel' : ''}" data-id="${p.id}" ${drag ? 'draggable="true"' : ''} style="--col:${col};animation-delay:${Math.min(i, 12) * 25}ms">
+    <div class="emo">${esc(p.emoji)}</div>
+    <div class="lmain"><h3>${p.pinned ? '<span class="pin">★</span>' : ''}${esc(p.name)}</h3><small>${data.settings.showNext && nx ? '<b>Next</b> ' + esc(nx.text) : esc(p.desc) || '<i>No description yet.</i>'}</small></div>
+    <span class="badge" style="background:${st.color}">${esc(st.name)}</span>
+    <div class="tags">${p.tags.slice(0, 3).map(t => `<span class="tag">${esc(t)}</span>`).join('')}${it.length ? `<span class="tag steps">✓ ${it.filter(x => x.done).length}/${it.length}</span>` : ''}</div>
+    <div class="lprog">${v == null ? '<span class="mu">–</span>' : `<div class="pbar"><i style="width:${v}%"></i></div><b>${v}%</b>`}</div>
+    <span class="tag upd">${ago(p.updated)}</span></div>`;
+}
+function miniHTML(p, i) {
+  const col = colorOf(p), v = prog(p), nx = nextStep(p);
+  return `<div class="card bcard ${openId === p.id ? 'sel' : ''}" data-id="${p.id}" draggable="true" style="--col:${col};animation-delay:${Math.min(i, 12) * 25}ms">
+    <div class="row"><div class="emo">${esc(p.emoji)}</div><h3>${p.pinned ? '<span class="pin">★</span>' : ''}${esc(p.name)}</h3></div>
+    ${data.settings.showNext && nx ? `<div class="next"><b>Next</b>${esc(nx.text)}</div>` : ''}
+    ${v == null ? '' : `<div class="lprog"><div class="pbar"><i style="width:${v}%"></i></div><b>${v}%</b></div>`}</div>`;
+}
+
+function renderGrid() {
+  const list = visibleProjects(), G = $('#grid');
+  const view = data.settings.adv ? opt('view') : 'grid';
+  G.classList.toggle('view-list', view === 'list'); G.classList.toggle('view-board', view === 'board');
+  if (!list.length && view !== 'board') {
+    G.innerHTML = `<div class="empty"><h2>${data.projects.length ? 'Nothing matches' : 'No projects yet'}</h2><p>${data.projects.length ? (filtersOn() ? 'Some filters are on. Turn them off with the “Filters ✕” button, or in Settings → Advanced → Sort & view.' : 'Try a different filter or search.') : 'Add the things you\'ve built or are building.'}</p></div>`;
+    return;
+  }
+  if (view === 'board') {
+    const cols = data.statuses.filter(s => filter === 'all' || filter === 'pinned' || s.id === filter);
+    G.innerHTML = cols.map(s => { const items = list.filter(p => p.status === s.id);
+      return `<div class="bcol" data-status="${esc(s.id)}" style="--col:${s.color}"><div class="bhead"><i class="dot" style="background:${s.color}"></i><span>${esc(s.name)}</span><em>${items.length}</em></div>
+        <div class="bitems">${items.map(miniHTML).join('') || '<div class="bempty">Drop projects here</div>'}</div></div>`; }).join('');
+    return;
+  }
+  const drag = sortKey() === 'manual' && !(data.settings.adv && opt('sortRev')), one = view === 'list' ? rowHTML : cardHTML;
+  let i = 0;
+  G.innerHTML = groupsOf(list).map(g => (g.name != null ? `<h6 class="ghead">${g.color ? `<i class="dot" style="background:${g.color}"></i>` : ''}${esc(g.name)}<em>${g.items.length}</em></h6>` : '') +
+    g.items.map(p => one(p, i++, drag)).join('')).join('');
 }
 
 // ---------- project drawer (everything editable, autosaves) ----------
@@ -379,6 +480,8 @@ function advRow(o) {
     case 'status': return `<div class="opt ctl${changed}" ${t}><span>${o.label}</span>${dropdown('st-' + o.k, [{ v: '', l: o.none }, ...data.statuses.map(st => ({ v: st.id, l: st.name, c: st.color }))], A[o.k], v => { data.adv[o.k] = v; saveNow(); render(); openSettings(); })}<span></span></div>`;
     case 'image': return `<div class="opt ctl${changed}" ${t}><span>${o.label}</span><div class="row-btns">${A.bgImage ? `<span class="img-thumb" style="background-image:url('${A.bgImage}')"></span>` : ''}<button class="mini" data-set="bg-pick">${A.bgImage ? 'Change picture' : 'Choose picture…'}</button>${A.bgImage ? '<button class="mini" data-set="bg-remove">Remove</button>' : ''}</div><span></span></div>
       <div class="opt" ${t}><small class="opt-note mu">Choosing a picture switches the background style to “Picture”.</small></div>`;
+    case 'tags': { const tags = allTags(), on = A[o.k] || [];
+      return `<div class="opt ctl${changed}" ${t} data-label="tags ${esc(tags.join(' '))}"><span>${o.label}</span><div class="chips wrap">${tags.length ? tags.map(g => `<button class="${on.includes(g) ? 'on' : ''}" data-set="adv-tag" data-k="${o.k}" data-v="${esc(g)}">${esc(g)}</button>`).join('') : '<small class="mu">Add tags to your projects first.</small>'}</div>${on.length ? `<button class="mini" data-set="adv-reset" data-k="${o.k}">All</button>` : '<span></span>'}</div>`; }
     case 'keys': return `<div class="opt keys" ${t} data-label="keyboard shortcuts ctrl"><kbd>Ctrl + D</kbd><span>Advanced mode on/off</span><kbd>Ctrl + B</kbd><span>Hide/show the sidebar (Advanced mode)</span><kbd>Ctrl + ,</kbd><span>Open settings</span><kbd>Ctrl + N</kbd><span>New project</span><kbd>Ctrl + F</kbd><span>Search</span><kbd>Esc</kbd><span>Close a panel or menu</span><kbd>Enter</kbd><span>Add a step or log entry</span><kbd>Win + .</kbd><span>Emoji picker (project icons)</span></div>`;
     case 'actions': return `<div class="opt" ${t} data-label="data folder export import theme markdown reset"><div class="row-btns">
       ${bridge && bridge.openData ? '<button class="ghost" data-set="open-data">📂 Open data folder</button>' : ''}
@@ -501,7 +604,8 @@ S.addEventListener('click', async e => {
     case 'status-up': move(data.statuses, i); break;
     case 'base': data.adv.base = b.dataset.id; data.adv.bg = data.adv.surface = data.adv.tx = data.adv.glowC = ''; break;
     case 'adv-tab': advTab = b.dataset.tab; advQuery = ''; openSettings(); $('#sheet .adv-zone').scrollIntoView({ block: 'start' }); return;
-    case 'adv-choice': data.adv[b.dataset.k] = b.dataset.num ? +b.dataset.v : b.dataset.v; break;
+    case 'adv-choice': { const v = b.dataset.v; data.adv[b.dataset.k] = b.dataset.num ? +v : v === 'true' ? true : v === 'false' ? false : v; break; }
+    case 'adv-tag': { const k = b.dataset.k, v = b.dataset.v, a = (data.adv[k] || []).slice(); data.adv[k] = a.includes(v) ? a.filter(x => x !== v) : [...a, v]; break; }
     case 'bg-pick': return $('#bgFile').click();
     case 'bg-remove': data.adv.bgImage = ''; if (data.adv.bgStyle === 'image') data.adv.bgStyle = 'blobs'; break;
     case 'theme-export': {
@@ -595,11 +699,27 @@ function newProject() {
 $('#add').onclick = newProject;
 
 // drag to reorder (in "My order")
+$('#advTools').addEventListener('click', e => {
+  const b = e.target.closest('[data-tool]'); if (!b) return;
+  if (b.dataset.tool === 'rev') data.adv.sortRev = !data.adv.sortRev;
+  if (b.dataset.tool === 'view') data.adv.view = b.dataset.v;
+  if (b.dataset.tool === 'clear') FILTER_KEYS.forEach(k => { data.adv[k] = JSON.parse(JSON.stringify(ADV_DEFAULTS[k])); });
+  saveNow(); render();
+});
 let dragId = null;
 $('#grid').addEventListener('dragstart', e => { const c = e.target.closest('.card'); if (!c) return; dragId = c.dataset.id; c.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; });
 $('#grid').addEventListener('dragend', e => { const c = e.target.closest('.card'); c && c.classList.remove('dragging'); document.querySelectorAll('.over').forEach(x => x.classList.remove('over')); });
-$('#grid').addEventListener('dragover', e => { const c = e.target.closest('.card'); if (!c || !dragId) return; e.preventDefault(); document.querySelectorAll('.over').forEach(x => x.classList.remove('over')); if (c.dataset.id !== dragId) c.classList.add('over'); });
+$('#grid').addEventListener('dragover', e => {
+  const col = e.target.closest('.bcol');
+  if (col && dragId) { e.preventDefault(); document.querySelectorAll('.over').forEach(x => x.classList.remove('over')); col.classList.add('over'); return; }
+  const c = e.target.closest('.card'); if (!c || !dragId) return; e.preventDefault(); document.querySelectorAll('.over').forEach(x => x.classList.remove('over')); if (c.dataset.id !== dragId) c.classList.add('over'); });
 $('#grid').addEventListener('drop', e => {
+  const col = e.target.closest('.bcol');
+  if (col && dragId) {
+    e.preventDefault(); const p = data.projects.find(x => x.id === dragId); dragId = null;
+    if (p && p.status !== col.dataset.status) { p.status = col.dataset.status; touch(p); toast(`Moved to ${statusOf(p.status).name}`); }
+    return render();
+  }
   const c = e.target.closest('.card'); if (!c || !dragId || c.dataset.id === dragId) return; e.preventDefault();
   const ps = data.projects, from = ps.findIndex(p => p.id === dragId), [m] = ps.splice(from, 1);
   ps.splice(ps.findIndex(p => p.id === c.dataset.id) + (from <= ps.findIndex(p => p.id === c.dataset.id) ? 1 : 0), 0, m);

@@ -7,6 +7,7 @@ const ADV_TABS = [
   { id: 'background', label: '🌌 Background' },
   { id: 'cards', label: '🃏 Cards' },
   { id: 'layout', label: '🧭 Layout' },
+  { id: 'view', label: '🔀 Sort & view' },
   { id: 'projects', label: '✅ Projects' },
   { id: 'window', label: '🪟 Window & data' },
 ];
@@ -90,6 +91,22 @@ const ADV_OPTIONS = [
   { tab: 'layout', ...yesNo('stPinned', 'Pinned projects', false) },
   { tab: 'layout', ...yesNo('stLogs', 'Log entries', false) },
   { tab: 'layout', ...yesNo('stWeek', 'Log entries this week', false) },
+
+  // ---- Sort & view ----
+  { tab: 'view', type: 'head', label: 'View' },
+  { tab: 'view', k: 'view', type: 'choice', def: 'grid', label: 'Show projects as', choices: [['grid', 'Cards'], ['list', 'List'], ['board', 'Board (by status)']] },
+  { tab: 'view', k: 'groupBy', type: 'choice', def: 'none', label: 'Group by', choices: [['none', 'Nothing'], ['status', 'Status'], ['tag', 'Tag'], ['progress', 'Progress']] },
+  { tab: 'view', ...yesNo('showToolbar', 'Sort, view & filter buttons in the header') },
+  { tab: 'view', type: 'head', label: 'Sorting' },
+  { tab: 'view', k: 'sortRev', type: 'choice', def: false, label: 'Order', choices: [[false, 'Normal'], [true, 'Reversed']] },
+  { tab: 'view', ...yesNo('pinnedFirst', 'Pinned projects always first') },
+  { tab: 'view', k: 'searchScope', type: 'choice', def: 'all', label: 'Search looks in', choices: [['all', 'Everything'], ['names', 'Names only'], ['steps', 'Steps only']] },
+  { tab: 'view', type: 'head', label: 'Filters' },
+  { tab: 'view', ...yesNo('hideComplete', 'Hide finished projects (100%)', false) },
+  { tab: 'view', ...yesNo('onlyNext', 'Only projects with a next step', false) },
+  { tab: 'view', k: 'progMin', type: 'slider', def: 0, min: 0, max: 100, step: 5, unit: '%', label: 'Progress from' },
+  { tab: 'view', k: 'progMax', type: 'slider', def: 100, min: 0, max: 100, step: 5, unit: '%', label: 'Progress up to' },
+  { tab: 'view', k: 'tagFilter', type: 'tags', def: [], label: 'Only these tags' },
 
   // ---- Projects ----
   { tab: 'projects', type: 'head', label: 'New projects' },
